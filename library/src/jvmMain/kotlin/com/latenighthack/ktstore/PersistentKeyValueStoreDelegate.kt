@@ -22,6 +22,8 @@ actual class PersistentKeyValueStoreDelegate actual constructor(private val stor
     }
 
     actual override suspend fun saveItem(key: String, value: String) {
+        KeyValueFileFormat.requireEncodable(key, value)
+
         ensureContents()
 
         values[key] = value
@@ -44,58 +46,16 @@ actual class PersistentKeyValueStoreDelegate actual constructor(private val stor
     }
 
     private suspend fun writeContents() {
-        val yamlContent = buildString {
-            values.forEach { (key, value) ->
-                val escapedKey = if (key.contains(":") || key.contains(" ") || key.contains("\"")) {
-                    val mappedKey = key.replace("\"", "\\\"")
-
-                    "\"$mappedKey\""
-                } else {
-                    key
-                }
-
-                append("$escapedKey: $value\n")
-            }
-        }
-        File(filePath).writeText(yamlContent)
+        File(filePath).writeText(KeyValueFileFormat.encode(values))
     }
 
     private suspend fun loadContents(): MutableMap<String, String> {
-        return mutableMapOf(
-            *File(filePath).let { file ->
-                if (!file.exists()) {
-                    return@let emptyArray<Pair<String, String>>()
-                }
+        val file = File(filePath)
 
-                file
-                    .readLines()
-                    .mapNotNull { line ->
-                        val trimmedLine = line.trim()
+        if (!file.exists()) {
+            return mutableMapOf()
+        }
 
-                        if (trimmedLine.isNotEmpty() && !trimmedLine.startsWith("#")) {
-                            val colonIndex = trimmedLine.indexOf(":")
-
-                            if (colonIndex != -1) {
-                                val rawKey = trimmedLine.substring(0, colonIndex).trim()
-                                val rawValue = trimmedLine.substring(colonIndex + 1).trim()
-
-                                // Unescape the key if necessary
-                                val key = if (rawKey.startsWith("\"") && rawKey.endsWith("\"")) {
-                                    rawKey.substring(1, rawKey.length - 1).replace("\\\"", "\"")
-                                } else {
-                                    rawKey
-                                }
-
-                                Pair(key, rawValue)
-                            } else {
-                                null
-                            }
-                        } else {
-                            null
-                        }
-                    }
-                    .toTypedArray()
-            }
-        )
+        return KeyValueFileFormat.decode(file.readText())
     }
 }

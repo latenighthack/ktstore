@@ -41,3 +41,14 @@ class MingwLocationTest {
         }
     }
 }
+
+class MingwKeyValueStoreTest {
+    @Test fun nonAsciiDirectoryRoundTrips() = kotlinx.coroutines.test.runTest {
+        val store = testTempDirectory() + "\\ktstore-ünïcødé-テスト\\store"
+        val delegate = PersistentKeyValueStoreDelegate(store)
+
+        delegate.saveItem("ключ:значение", "テスト ünï")
+
+        assertEquals("テスト ünï", PersistentKeyValueStoreDelegate(store).getItem("ключ:значение"))
+    }
+}
