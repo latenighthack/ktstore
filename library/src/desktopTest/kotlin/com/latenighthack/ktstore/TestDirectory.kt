@@ -20,3 +20,6 @@ class TestDirectory(name: String = "") {
         removeEmptyTestDirectory(path)
     }
 }
+
+/** Existence check that never opens the file (opening a database SQLite holds open can violate sharing rules on Windows). */
+expect fun fileExists(path: String): Boolean

@@ -8,7 +8,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DesktopDatabaseFileTest {
@@ -21,7 +20,7 @@ class DesktopDatabaseFileTest {
 
     private fun configuration(identity: String) = DatabaseConfiguration(identity, 1, listOf(StoreDeclaration(store, listOf(key), key)))
 
-    private fun exists(path: String) = readFileBytes(path) != null
+    private fun exists(path: String) = fileExists(path)
 
     /** Writes through createDatabase, closes, reopens and reads back, then deletes the database. */
     private fun roundTrip(location: String) = runBlocking {
@@ -83,7 +82,7 @@ class DesktopDatabaseFileTest {
         val path = directory.database("plain-delete")
         val driver = SqliteDriver(path)
         driver.createTable("CREATE TABLE t (id INTEGER PRIMARY KEY)")
-        assertNotNull(readFileBytes(path))
+        assertTrue(exists(path))
         driver.deleteDatabase()
         assertFalse(exists(path))
     }
