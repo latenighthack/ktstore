@@ -46,7 +46,7 @@ class KeyValueFileFormatTest {
     }
 
     @Test fun specialKeysRoundTrip() {
-        for (key in listOf("a:b", "a b", "a\"b", "a\\b", "a\nb", "a\rb", "a\r\nb", "\\", "\"", "", "a\\\"", "\\n")) {
+        for (key in listOf("a:b", "a b", "a\"b", "a\\b", "a\nb", "a\rb", "a\r\nb", "\\", "\"", "", "a\\\"", "\\n", "#a", "#", "\ta", "a\t", " a ")) {
             roundTrip(mapOf(key to "v"))
             roundTrip(mapOf(key to "v", "other" to "w"))
         }
@@ -107,6 +107,11 @@ class KeyValueFileFormatTest {
             mapOf("a\\b" to "C:\\new\\table", "a\\\\ b" to "v"),
             KeyValueFileFormat.decode("a\\b: C:\\new\\table\n\"a\\\\ b\": v\n"),
         )
+    }
+
+    @Test fun hashAndEdgeWhitespaceKeysUseVersionTwo() {
+        assertEquals("# ktstore-kv 2\n\"#a\": v\n", KeyValueFileFormat.encode(mapOf("#a" to "v")))
+        assertEquals(true, KeyValueFileFormat.encode(mapOf("\ta" to "v")).startsWith(KeyValueFileFormat.MARKER))
     }
 
     @Test fun markerOnlyAppearsWhenNeeded() {

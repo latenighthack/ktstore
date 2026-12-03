@@ -123,6 +123,9 @@ class DesktopKeyValueStoreTest {
             "a:b" to "colon: value",
             "plain" to "p",
             "q" to "\"quoted\"",
+            "#hash" to "h",
+            "\ttab" to "t",
+            "tab\t" to "u",
         )
 
         PersistentKeyValueStoreDelegate(store).apply { special.forEach { (k, v) -> saveItem(k, v) } }

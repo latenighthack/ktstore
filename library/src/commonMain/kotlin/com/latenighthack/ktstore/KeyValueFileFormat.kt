@@ -6,7 +6,7 @@ package com.latenighthack.ktstore
  * Legacy encoding (what 0.2.8 wrote): one `key: value` line per entry; keys containing ':', ' ' or '"' are written
  * as `"key"` with `"` escaped as `\"`; values are raw. It cannot represent line breaks or edge whitespace.
  *
- * Version 2 encoding: if any entry has a line break or backslash in its key or value, or edge whitespace in its
+ * Version 2 encoding: if any entry has a line break or backslash in its key or value, a key starting with `#` or with edge whitespace, or edge whitespace in its
  * value, the file starts with [MARKER] and uses backslash escapes (`\\`, `\"`, `\n`, `\r`) in quoted keys and
  * quoted values. Maps without such entries are written in the legacy encoding, byte for byte.
  */
@@ -14,7 +14,7 @@ internal object KeyValueFileFormat {
     const val MARKER = "# ktstore-kv 2"
 
     private fun needsEscapes(key: String, value: String): Boolean =
-        key.any { it == '\n' || it == '\r' || it == '\\' } ||
+        key.any { it == '\n' || it == '\r' || it == '\\' } || key.startsWith("#") || key != key.trim() ||
             value.any { it == '\n' || it == '\r' || it == '\\' } ||
             value != value.trim()
 
@@ -29,13 +29,13 @@ internal object KeyValueFileFormat {
     }
 
     private fun encodeKey(key: String, v2: Boolean): String {
-        val quote = key.any { it == ':' || it == ' ' || it == '"' } || (v2 && key.any { it == '\\' || it == '\n' || it == '\r' })
+        val quote = key.any { it == ':' || it == ' ' || it == '"' } || (v2 && (key.any { it == '\\' || it == '\n' || it == '\r' } || key.startsWith("#") || key != key.trim()))
 
         return if (!quote) key else if (v2) quoteV2(key) else "\"${key.replace("\"", "\\\"")}\""
     }
 
     private fun encodeValueV2(value: String): String =
-        if (value.startsWith("\"") || needsEscapes("", value)) quoteV2(value) else value
+        if (value.startsWith("\"") || needsEscapes("k", value)) quoteV2(value) else value
 
     private fun quoteV2(text: String): String = buildString {
         append('"')
