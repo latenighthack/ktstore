@@ -14,7 +14,7 @@ plugins {
 
 allprojects {
     group = "com.latenighthack.ktstore"
-    version = "0.2.8"
+    version = "0.3.0"
 
     repositories {
         mavenCentral()

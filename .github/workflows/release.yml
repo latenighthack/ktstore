@@ -16,6 +16,7 @@ jobs:
     needs: conformance
     name: Publish to Maven Central
     # macOS is required: the iOS and macOS Kotlin/Native targets can only be compiled with Xcode.
+    # This runner also cross-compiles and publishes the Linux and Windows targets (checked in conformance's apple job).
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

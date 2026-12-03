@@ -1,6 +1,6 @@
 # Ktstore
 
-Passive Kotlin Multiplatform persistence for IndexedDB and SQLite. Repositories await persistence, update their own caches, and publish their own changes. Ktstore does not synchronize networks, replay commands, or emit record-change events.
+Passive Kotlin Multiplatform persistence for IndexedDB and SQLite on JVM, Android, iOS, macOS, Linux (`linuxX64`, `linuxArm64`), Windows (`mingwX64`) and browsers. Repositories await persistence, update their own caches, and publish their own changes. Ktstore does not synchronize networks, replay commands, or emit record-change events.
 
 ## Database handles and transactions
 
@@ -16,7 +16,7 @@ val configuration = DatabaseConfiguration(
     },
 )
 val database = createDatabase(configuration) // browser: origin-scoped IndexedDB name
-// Android/Apple: createDatabase(configuration, location = absoluteAppOwnedFile)
+// Android/Apple/Linux/Windows: createDatabase(configuration, location = absoluteAppOwnedFile)
 database.open()
 
 database.transaction(setOf(records, receipts)) {
@@ -47,6 +47,27 @@ IndexedDB uses `globalThis.indexedDB` and `globalThis.IDBKeyRange`; no DOM setup
 Blocked upgrades/deletions raise `StoreFailure.Blocked`. Browser open/delete requests cannot be cancelled. A blocked or timed-out deletion may still complete after another connection closes; retained terminal handlers prevent reopening ahead of that deletion in the same runtime. Open late-success connections are closed, and abandoned upgrades are aborted. Browser operations default to a 30-second deadline; timeouts report an indeterminate outcome rather than successful deletion or rollback.
 
 Native providers supply an absolute, app-owned file location and choose backup exclusions. Android/Apple SQLite use serial background execution, preserve transaction ownership, and default to a five-second busy timeout. SQLite deletion includes auxiliary files after owned connections close. Applications coordinate external processes, tabs, workers, credentials, and non-database caches.
+
+## Platforms, SQLite and locations
+
+| Platform | Storage | SQLite |
+| --- | --- | --- |
+| JVM | JDBC SQLite, PostgreSQL | sqlite-jdbc |
+| Android | Android SQLite | system SQLite |
+| iOS, macOS | SQLite | system `libsqlite3` |
+| Linux (`linuxX64`, `linuxArm64`), Windows (`mingwX64`) | SQLite | bundled amalgamation (version in `library/src/nativeInterop/sqlite/VERSION`, currently 3.54.1), statically linked; on Linux its `sqlite3_*` symbols are hidden so they cannot clash with another SQLite in the process |
+| Browser | IndexedDB | none |
+
+Upgrading the bundled SQLite is a ktstore release with a note in the [Changelog](#changelog). Compile options and the upgrade procedure are in [the bundled SQLite notes](library/src/nativeInterop/sqlite/README.md).
+
+Path rules for native SQLite locations:
+
+- `createDatabase` requires an absolute location on every native platform (Android, Apple, Linux, Windows).
+- The lower-level Apple `SqliteDriver` and `createStoreDelegate` keep the legacy convention: a relative location is resolved under the app's Documents directory.
+- Linux and Windows accept absolute locations only; a relative location throws `IllegalArgumentException`.
+- On Linux an absolute path starts with `/`. On Windows it is `C:\...` or `C:/...`, a UNC path `\\server\share\...`, or a `\\?\` long path. `/foo` and `C:foo` are not absolute on Windows.
+
+Key-value storage: Linux and Windows store `<storeName>.kv`, where `storeName` is an absolute path without extension. The parent directory is created, writes replace the file atomically through a `.tmp` file, and the file is for a single process. The JVM stores `<storeName>.yaml`. Both use the same line format: one `key: value` line per entry, with keys containing `:`, a space or `"` quoted and `"` escaped as `\"`. Keys and values containing line breaks are rejected.
 
 ## Read cache
 
@@ -134,6 +155,8 @@ Use the repository wrapper:
 ./gradlew :library:jvmTest :library:jsBrowserTest
 ./gradlew :library:connectedDebugAndroidTest
 ./gradlew :library:macosArm64Test :library:iosSimulatorArm64Test
+./gradlew :library:linuxX64Test :library:verifyBundledSqliteSymbolsHiddenLinuxX64   # Linux host (linuxArm64Test on arm64)
+./gradlew :library:mingwX64Test   # Windows host
 ./gradlew :browser-tests:jsBrowserDevelopmentWebpack
 npm ci --prefix browser-tests
 browser-tests/node_modules/.bin/playwright install chromium firefox webkit
@@ -180,3 +203,12 @@ nested scopes. Perform sequential local database work only: overlapping helper c
 are rejected, and catching an invalid helper operation does not permit a partial commit.
 Local continuations are tied to database identity, schema version, store and query;
 they are not suitable as public network pagination tokens.
+
+## Changelog
+
+### 0.3.0
+
+- New Kotlin/Native targets: `linuxX64`, `linuxArm64` and `mingwX64`, with SQLite and key-value delegates. They are cross-compiled and published from macOS and tested on Linux and Windows runners.
+- Linux and Windows bundle SQLite 3.54.1 (statically linked; symbols hidden on Linux). Apple, Android and JVM are unchanged.
+- Windows locations accept `C:\...`, `C:/...`, UNC and `\\?\` paths; relative locations are rejected on Linux and Windows.
+- Key-value files share one codec across JVM (`.yaml`) and desktop (`.kv`). Keys containing `:` now read back correctly on the JVM, and keys or values containing line breaks are rejected.

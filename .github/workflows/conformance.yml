@@ -66,6 +66,39 @@ jobs:
           api-level: 35
           arch: x86_64
           script: ./gradlew :library:connectedDebugAndroidTest --console=plain
+  linux-x64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :library:linuxX64Test :library:verifyBundledSqliteSymbolsHiddenLinuxX64 --console=plain
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :library:linuxArm64Test :library:verifyBundledSqliteSymbolsHiddenLinuxArm64 --console=plain
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :library:mingwX64Test --console=plain
   apple:
     runs-on: macos-15
     steps:
@@ -82,4 +115,4 @@ jobs:
           else
             ./gradlew :library:macosX64Test :library:iosX64Test --console=plain
           fi
-          ./gradlew :library:compileKotlinIosArm64 :library:compileKotlinIosSimulatorArm64 :library:compileKotlinIosX64 :library:compileKotlinMacosArm64 :library:compileKotlinMacosX64 --console=plain
+          ./gradlew :library:compileKotlinIosArm64 :library:compileKotlinIosSimulatorArm64 :library:compileKotlinIosX64 :library:compileKotlinMacosArm64 :library:compileKotlinMacosX64 :library:compileKotlinLinuxX64 :library:compileKotlinLinuxArm64 :library:compileKotlinMingwX64 --console=plain
