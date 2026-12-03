@@ -111,11 +111,40 @@ class DesktopKeyValueStoreTest {
         assertNull(readFileBytes("$store.kv.tmp"))
     }
 
-    @Test fun lineBreaksAreRejected() = runTest {
-        val delegate = PersistentKeyValueStoreDelegate(newStore())
+    @Test fun escapedKeysAndValuesRoundTripAcrossInstances() = runTest {
+        val store = newStore()
+        val special = linkedMapOf(
+            "line\nbreak" to "a\nb",
+            "cr\rkey" to "a\rb",
+            "crlf\r\nkey" to "a\r\nb",
+            "back\\slash" to "C:\\new\\table",
+            "edge" to "  padded\t",
+            " k" to " v ",
+            "a:b" to "colon: value",
+            "plain" to "p",
+            "q" to "\"quoted\"",
+        )
 
-        assertFailsWith<IllegalArgumentException> { delegate.saveItem("a\nb", "v") }
-        assertFailsWith<IllegalArgumentException> { delegate.saveItem("a", "v\r\nw") }
+        PersistentKeyValueStoreDelegate(store).apply { special.forEach { (k, v) -> saveItem(k, v) } }
+
+        val reloaded = PersistentKeyValueStoreDelegate(store)
+
+        special.forEach { (k, v) -> assertEquals(v, reloaded.getItem(k), k) }
+    }
+
+    @Test fun escapedFileBytesMatchVersionTwoGolden() = runTest {
+        val store = newStore()
+        val delegate = PersistentKeyValueStoreDelegate(store)
+
+        delegate.saveItem("plain", "abc")
+        delegate.saveItem("a\nb", "x")
+        delegate.saveItem("path", "C:\\new")
+        delegate.saveItem("pad", " v ")
+
+        assertContentEquals(
+            "# ktstore-kv 2\nplain: abc\n\"a\\nb\": x\npath: \"C:\\\\new\"\npad: \" v \"\n".encodeToByteArray(),
+            assertNotNull(readFileBytes("$store.kv")),
+        )
     }
 
     @Test fun parentDirectoryClassification() {

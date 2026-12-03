@@ -67,7 +67,7 @@ Path rules for native SQLite locations:
 - Linux and Windows accept absolute locations only; a relative location throws `IllegalArgumentException`.
 - On Linux an absolute path starts with `/`. On Windows it is `C:\...` or `C:/...`, a UNC path `\\server\share\...`, or a `\\?\` long path. `/foo` and `C:foo` are not absolute on Windows.
 
-Key-value storage: Linux and Windows store `<storeName>.kv`, where `storeName` is an absolute path without extension. The parent directory is created, writes replace the file atomically through a `.tmp` file, and the file is for a single process. The JVM stores `<storeName>.yaml`. Both use the same line format: one `key: value` line per entry, with keys containing `:`, a space or `"` quoted and `"` escaped as `\"`. Keys and values containing line breaks are rejected.
+Key-value storage: Linux and Windows store `<storeName>.kv`, where `storeName` is an absolute path without extension. The parent directory is created, writes replace the file atomically through a `.tmp` file, and the file is for a single process. The JVM stores `<storeName>.yaml`. Both use the same text format. Legacy lines are one `key: value` per entry, with keys containing `:`, a space or `"` quoted and `"` escaped as `\"`. Files with an entry that has a line break or backslash in its key or value, or leading/trailing whitespace in its value, begin with the line `# ktstore-kv 2`; there, keys containing `:`, a space, `"`, `\` or a line break and values that need it are quoted, with `\\`, `\"`, `\n` and `\r` escapes. Files without such entries have no marker line and are byte-identical to 0.2.8's.
 
 ## Read cache
 
@@ -211,4 +211,4 @@ they are not suitable as public network pagination tokens.
 - New Kotlin/Native targets: `linuxX64`, `linuxArm64` and `mingwX64`, with SQLite and key-value delegates. They are cross-compiled and published from macOS and tested on Linux and Windows runners.
 - Linux and Windows bundle SQLite 3.54.1 (statically linked; symbols hidden on Linux). Apple, Android and JVM are unchanged.
 - Windows locations accept `C:\...`, `C:/...`, UNC and `\\?\` paths; relative locations are rejected on Linux and Windows.
-- Key-value files share one codec across JVM (`.yaml`) and desktop (`.kv`). Keys containing `:` now read back correctly on the JVM, and keys or values containing line breaks are rejected.
+- Key-value files share one codec across JVM (`.yaml`) and desktop (`.kv`). Keys containing `:` now read back correctly on the JVM, and line breaks, backslashes and leading/trailing spaces in keys or values now round-trip (files without such entries are byte-identical to 0.2.8's; others start with a `# ktstore-kv 2` line).

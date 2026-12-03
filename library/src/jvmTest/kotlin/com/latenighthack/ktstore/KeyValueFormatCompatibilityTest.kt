@@ -6,7 +6,6 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class KeyValueFormatCompatibilityTest {
     /** The writer exactly as it was before the shared codec existed. */
@@ -64,14 +63,89 @@ class KeyValueFormatCompatibilityTest {
         entries.forEach { (k, v) -> assertEquals(v, reloaded.getItem(k), k) }
     }
 
-    @Test fun jvmDelegateRejectsLineBreaksWithoutChangingState() = runBlocking {
-        val delegate = PersistentKeyValueStoreDelegate(tempStore())
+    /** The 0.2.8 reader (readLines-based), copied as a reference. */
+    private fun legacyRead(file: File): Map<String, String> = mutableMapOf(
+        *file.readLines().mapNotNull { line ->
+            val trimmedLine = line.trim()
 
-        delegate.saveItem("ok", "1")
+            if (trimmedLine.isNotEmpty() && !trimmedLine.startsWith("#")) {
+                val colonIndex = trimmedLine.indexOf(":")
 
-        assertFailsWith<IllegalArgumentException> { delegate.saveItem("bad\nkey", "v") }
-        assertFailsWith<IllegalArgumentException> { delegate.saveItem("k", "v\r") }
-        assertEquals(null, delegate.getItem("bad\nkey"))
-        assertEquals("1", delegate.getItem("ok"))
+                if (colonIndex != -1) {
+                    val rawKey = trimmedLine.substring(0, colonIndex).trim()
+                    val rawValue = trimmedLine.substring(colonIndex + 1).trim()
+                    val key = if (rawKey.startsWith("\"") && rawKey.endsWith("\"")) {
+                        rawKey.substring(1, rawKey.length - 1).replace("\\\"", "\"")
+                    } else {
+                        rawKey
+                    }
+
+                    Pair(key, rawValue)
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        }.toTypedArray()
+    )
+
+    @Test fun oldCodeBytesMatchForEdgeSpaceFreeKeys() {
+        val sample = linkedMapOf(
+            "k:" to "v", ":k" to "v", " k" to "v", "k " to "v", "\"k" to "v", "k\"" to "v", "a b:c\"d" to "x y",
+            "plain" to "inner  spaces ok", "u" to "value: with \"quotes\" and # hash",
+        )
+
+        assertEquals(legacyWrite(sample), KeyValueFileFormat.encode(sample))
+    }
+
+    @Test fun filesWrittenByOldCodeReadBackUnchanged() = runBlocking {
+        // Keys containing ':' are excluded: the 0.2.8 reader misread them, and that is the intended fix.
+        val maps = listOf(
+            linkedMapOf("plain" to "abc123", "with space" to "space", "say \"hi\"" to "quote", "empty" to "", "ünï" to "çødé テスト"),
+            linkedMapOf("path" to "C:\\new\\table", "a\\b" to "x", "tab\\t" to "y"),
+            linkedMapOf("a\\b" to "back\\\\slash", "\\" to "\\", "\"a\\\\ b\"" to "v"),
+            linkedMapOf("a b\\c" to "v", "say \"hi\\\"" to "w", "k" to "\\n \\r \\\\"),
+            linkedMapOf("# not comment" to "v", "p" to "\"quoted\""),
+        )
+
+        for (map in maps) {
+            val store = tempStore()
+            val file = File("$store.yaml")
+
+            file.writeText(legacyWrite(map))
+
+            val expected = legacyRead(file)
+            val reloaded = PersistentKeyValueStoreDelegate(store)
+
+            expected.forEach { (k, v) -> assertEquals(v, reloaded.getItem(k), "key $k") }
+            assertEquals(expected, KeyValueFileFormat.decode(file.readText()))
+        }
+    }
+
+    @Test fun jvmDelegateRoundTripsEscapedKeysAndValuesAcrossInstances() = runBlocking {
+        val special = linkedMapOf(
+            "line\nbreak" to "a\nb",
+            "cr\rkey" to "a\rb",
+            "crlf\r\nkey" to "a\r\nb",
+            "back\\slash" to "C:\\new\\table",
+            "edge" to "  padded\t",
+            " k" to " v ",
+            "a:b" to "colon: value",
+            "plain" to "p",
+            "q" to "\"quoted\"",
+        )
+        val store = tempStore()
+
+        PersistentKeyValueStoreDelegate(store).also { d -> special.forEach { (k, v) -> d.saveItem(k, v) } }
+
+        val reloaded = PersistentKeyValueStoreDelegate(store)
+
+        special.forEach { (k, v) -> assertEquals(v, reloaded.getItem(k), k) }
+        assertEquals(KeyValueFileFormat.MARKER, File("$store.yaml").readLines().first())
+
+        reloaded.deleteItem("line\nbreak")
+        assertEquals(null, PersistentKeyValueStoreDelegate(store).getItem("line\nbreak"))
+        assertEquals("a\rb", PersistentKeyValueStoreDelegate(store).getItem("cr\rkey"))
     }
 }

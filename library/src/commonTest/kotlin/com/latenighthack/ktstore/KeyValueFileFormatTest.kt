@@ -2,7 +2,6 @@ package com.latenighthack.ktstore
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class KeyValueFileFormatTest {
     private val sample = linkedMapOf(
@@ -40,12 +39,80 @@ class KeyValueFileFormatTest {
         assertEquals(emptyMap(), KeyValueFileFormat.decode(""))
     }
 
-    @Test fun newlinesAreRejected() {
-        for (bad in listOf("a\nb", "a\rb")) {
-            assertFailsWith<IllegalArgumentException> { KeyValueFileFormat.encode(mapOf(bad to "v")) }
-            assertFailsWith<IllegalArgumentException> { KeyValueFileFormat.encode(mapOf("k" to bad)) }
-            assertFailsWith<IllegalArgumentException> { KeyValueFileFormat.requireEncodable(bad, "v") }
+    private fun roundTrip(entries: Map<String, String>) {
+        val decoded = KeyValueFileFormat.decode(KeyValueFileFormat.encode(entries))
+        assertEquals(entries, decoded)
+        assertEquals(entries.keys.toList(), decoded.keys.toList())
+    }
+
+    @Test fun specialKeysRoundTrip() {
+        for (key in listOf("a:b", "a b", "a\"b", "a\\b", "a\nb", "a\rb", "a\r\nb", "\\", "\"", "", "a\\\"", "\\n")) {
+            roundTrip(mapOf(key to "v"))
+            roundTrip(mapOf(key to "v", "other" to "w"))
         }
+    }
+
+    @Test fun specialValuesRoundTrip() {
+        val values = listOf(
+            "a\nb", "a\rb", "a\r\nb", "\n", "C:\\new\\table", "\\n", "\\", " lead", "trail ", "  both  ", " ", "\t",
+            "\ttab\t", "\"quoted\"", "\"", "\"unterminated", "\"a\" b", "a\"b", "", "x: y", "# not a comment",
+        )
+        for (value in values) {
+            roundTrip(mapOf("k" to value))
+            roundTrip(mapOf("k" to value, "plain" to "p"))
+        }
+    }
+
+    @Test fun mixedMapKeepsLegacyFormForOtherEntries() {
+        val entries = linkedMapOf("plain" to "abc", "a:b" to "colon", "multi" to "l1\nl2", "empty" to "")
+        val encoded = KeyValueFileFormat.encode(entries)
+
+        assertEquals(
+            "# ktstore-kv 2\nplain: abc\n\"a:b\": colon\nmulti: \"l1\\nl2\"\nempty: \n",
+            encoded,
+        )
+        roundTrip(entries)
+    }
+
+    @Test fun versionTwoGolden() {
+        val entries = linkedMapOf(
+            "plain" to "abc",
+            "a\nb" to "x",
+            "back\\slash" to "C:\\new",
+            "say \"hi\"" to " padded ",
+            "q" to "\"starts with quote",
+            "cr" to "a\r\nb",
+        )
+        val golden = "# ktstore-kv 2\n" +
+            "plain: abc\n" +
+            "\"a\\nb\": x\n" +
+            "\"back\\\\slash\": \"C:\\\\new\"\n" +
+            "\"say \\\"hi\\\"\": \" padded \"\n" +
+            "q: \"\\\"starts with quote\"\n" +
+            "cr: \"a\\r\\nb\"\n"
+
+        assertEquals(golden, KeyValueFileFormat.encode(entries))
+        assertEquals(entries, KeyValueFileFormat.decode(golden))
+    }
+
+    @Test fun versionTwoDecoderToleratesCrlfMarkerAndUnknownEscapes() {
+        assertEquals(
+            mapOf("a" to "x\\qy", "b" to "\"open"),
+            KeyValueFileFormat.decode("# ktstore-kv 2\r\na: \"x\\qy\"\r\nb: \"open\r\n"),
+        )
+    }
+
+    @Test fun legacyFileWithBackslashesIsNotUnescaped() {
+        assertEquals(
+            mapOf("a\\b" to "C:\\new\\table", "a\\\\ b" to "v"),
+            KeyValueFileFormat.decode("a\\b: C:\\new\\table\n\"a\\\\ b\": v\n"),
+        )
+    }
+
+    @Test fun markerOnlyAppearsWhenNeeded() {
+        assertEquals(false, KeyValueFileFormat.encode(sample).startsWith("#"))
+        assertEquals(true, KeyValueFileFormat.encode(mapOf("k" to "a\nb")).startsWith(KeyValueFileFormat.MARKER + "\n"))
+        roundTrip(mapOf(KeyValueFileFormat.MARKER to "v"))
     }
 
     @Test fun decodesLegacyContent() {

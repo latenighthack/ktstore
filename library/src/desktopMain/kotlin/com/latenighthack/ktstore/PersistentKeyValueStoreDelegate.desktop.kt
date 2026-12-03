@@ -38,9 +38,8 @@ public actual class PersistentKeyValueStoreDelegate actual constructor(storeName
     }
 
     /** Applies [change] to a copy and publishes it only after the file has been written. */
-    private suspend fun mutate(validate: (() -> Unit)? = null, change: MutableMap<String, String>.() -> Unit) {
+    private suspend fun mutate(change: MutableMap<String, String>.() -> Unit) {
         mutex.withLock {
-            validate?.invoke()
             ensureLoaded()
 
             val updated = LinkedHashMap(values)
@@ -59,7 +58,7 @@ public actual class PersistentKeyValueStoreDelegate actual constructor(storeName
     }
 
     actual override suspend fun saveItem(key: String, value: String) {
-        mutate({ KeyValueFileFormat.requireEncodable(key, value) }) { this[key] = value }
+        mutate { this[key] = value }
     }
 
     actual override suspend fun deleteItem(key: String) {

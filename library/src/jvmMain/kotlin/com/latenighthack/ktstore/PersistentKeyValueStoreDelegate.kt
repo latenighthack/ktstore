@@ -22,8 +22,6 @@ actual class PersistentKeyValueStoreDelegate actual constructor(private val stor
     }
 
     actual override suspend fun saveItem(key: String, value: String) {
-        KeyValueFileFormat.requireEncodable(key, value)
-
         ensureContents()
 
         values[key] = value
