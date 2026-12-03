@@ -7,15 +7,13 @@ import kotlinx.coroutines.sync.withLock
 import sqlite3.*
 import cnames.structs.sqlite3
 import cnames.structs.sqlite3_stmt
-import platform.Foundation.*
 import platform.posix.memcpy
 import kotlin.coroutines.*
 
-/** Absolute paths are app-owned. Relative paths retain the legacy Documents convention. */
+/** Location rules live in [resolveLocation]: Apple keeps the legacy Documents convention, desktop requires absolute paths. */
 @OptIn(ExperimentalForeignApi::class, DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
 class SqliteDriver(path: String, private val busyTimeoutMillis: Int = 5_000) : ManagedSqlDriver {
-    private val filename = if (path.startsWith("/")) path else
-        "${NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, true).first() as String}/$path"
+    private val filename = resolveLocation(path)
     private val dispatcher = newSingleThreadContext("ktstore-sqlite")
     private val mutex = Mutex()
     private var db: CPointer<sqlite3>? = null
@@ -44,7 +42,7 @@ class SqliteDriver(path: String, private val busyTimeoutMillis: Int = 5_000) : M
         db?.let { return it }
         return memScoped {
             val pointer = alloc<CPointerVar<sqlite3>>()
-            val code = sqlite3_open(filename, pointer.ptr)
+            val code = sqlite3_open_v2(filename, pointer.ptr, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE, null)
             if (code != SQLITE_OK) { pointer.value?.let { sqlite3_close(it) }; checkCode(code) }
             pointer.value!!.also { checkCode(sqlite3_busy_timeout(it, busyTimeoutMillis)); db = it }
         }
@@ -142,7 +140,7 @@ class SqliteDriver(path: String, private val busyTimeoutMillis: Int = 5_000) : M
         withContext(Dispatchers.Default) {
             for (suffix in listOf("", "-wal", "-shm", "-journal")) {
                 val path = filename + suffix
-                if (NSFileManager.defaultManager.fileExistsAtPath(path) && !NSFileManager.defaultManager.removeItemAtPath(path, null)) throw StoreFailure.Unavailable()
+                removeFileIfExists(path)
             }
         }
     }
