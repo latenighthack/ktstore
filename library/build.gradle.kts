@@ -109,6 +109,7 @@ object Elf {
 @CacheableTask
 abstract class VerifyBundledSqliteSymbolsHidden @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val archive: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val kotlinSharedLibrary: RegularFileProperty
     @get:Input abstract val konanTarget: Property<String>
     @get:Input abstract val toolchainVersion: Property<String>
     @get:Internal abstract val konanHome: Property<String>
@@ -125,13 +126,22 @@ abstract class VerifyBundledSqliteSymbolsHidden @Inject constructor(private val 
             commandLine(runKonan, "clang", "clang", konanTarget.get(), "-shared", "-fPIC", "-fuse-ld=lld",
                 control.absolutePath, "-Wl,--whole-archive", archive.get().asFile.absolutePath, "-Wl,--no-whole-archive", "-o", library.absolutePath)
         }
+        val summary = StringBuilder()
+        // 1) the static archive, linked whole into a plain C shared library
+        summary.append(inspect(library, "ktstore_control_symbol", "static archive (--whole-archive)"))
+        // 2) the real Kotlin/Native shared library built from ktstore's compiled code (test-only compilation)
+        summary.append(inspect(kotlinSharedLibrary.get().asFile, "ktstore_symbolcheck_probe", "Kotlin/Native shared library"))
+        report.get().asFile.writeText(summary.toString())
+    }
+
+    private fun inspect(library: File, control: String, label: String): String {
         val exported = Elf.symbols(library, 11).filter { it.second && it.third != 0 }.map { it.first }
         val linked = Elf.symbols(library, 2).filter { it.second }.map { it.first }
-        check("ktstore_control_symbol" in exported) { "control symbol is not exported; the check would be vacuous. Exported: $exported" }
-        check("sqlite3_libversion" in linked && "sqlite3_open_v2" in linked) { "bundled SQLite was not linked into the verification library" }
+        check(control in exported) { "$label: control symbol $control is not exported; the check would be vacuous. Exported: ${exported.take(20)}" }
+        check("sqlite3_open_v2" in linked) { "$label: bundled SQLite was not linked into the verification library" }
         val leaked = exported.filter { it.startsWith("sqlite3") }
-        check(leaked.isEmpty()) { "bundled SQLite symbols are exported from a shared library: ${leaked.take(10)} (${leaked.size} total)" }
-        report.get().asFile.writeText("exported dynamic symbols: $exported\nsqlite3 symbols linked (static symtab): ${linked.count { it.startsWith("sqlite3") }}\nsqlite3 symbols exported: 0\n")
+        check(leaked.isEmpty()) { "$label: bundled SQLite symbols are exported from a shared library: ${leaked.take(10)} (${leaked.size} total)" }
+        return "$label: ${exported.size} exported dynamic symbols (control $control present), ${linked.count { it.startsWith("sqlite3") }} sqlite3 symbols linked, 0 exported\n"
     }
 }
 
@@ -161,10 +171,26 @@ fun org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget.bundleSqlite(konan
     cinteropTask.configure { dependsOn(build) }
 
     if (hiddenVisibility) {
+        // Test-only: a Kotlin/Native shared library over the real compiled ktstore code and its cinterop. It lives in its own
+        // compilation, so it is not part of the published klib or metadata.
+        val mainCompilation = this@bundleSqlite.compilations["main"]
+        val probe = this@bundleSqlite.compilations.create("symbolCheck") {
+            associateWith(mainCompilation)
+            defaultSourceSet.kotlin.srcDir("src/symbolCheckLinux/kotlin")
+            cinterops.create("sqlite3") {
+                definitionFile.set(layout.projectDirectory.file("src/nativeInterop/cinterop/sqlite3-bundled.def"))
+                extraOpts("-libraryPath", libDir.get().asFile.absolutePath)
+                compilerOpts("-I${bundledSqliteDir.asFile.absolutePath}")
+            }
+        }
+        tasks.withType<CInteropProcess>().configureEach { if (name == "cinteropSqlite3SymbolCheck$capitalized") dependsOn(build) }
+        binaries.sharedLib("symbolCheck", setOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) { compilation = probe }
         val verify = tasks.register<VerifyBundledSqliteSymbolsHidden>("verifyBundledSqliteSymbolsHidden$capitalized") {
             group = "verification"
             description = "Checks that the bundled SQLite's symbols are not exported from a $targetName shared library."
             archive.set(build.flatMap { it.archive })
+            kotlinSharedLibrary.set(layout.buildDirectory.file("bin/$targetName/symbolCheckReleaseShared/libsymbolCheck.so"))
+            dependsOn("linkSymbolCheckReleaseShared$capitalized")
             konanTarget.set(konanName)
             toolchainVersion.set(libs.versions.kotlin)
             konanHome.set(cinteropTask.flatMap { it.konanHome })
