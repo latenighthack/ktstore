@@ -167,7 +167,12 @@ fun org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget.bundleSqlite(konan
     val cinteropTask = tasks.named<CInteropProcess>("cinteropSqlite3$capitalized")
     // The KGP-resolved Kotlin/Native distribution (honours konan.data.dir/overrides, no machine paths in the build).
     @Suppress("DEPRECATION")
-    build.configure { konanHome.set(cinteropTask.flatMap { it.konanHome }) }
+    build.configure {
+        konanHome.set(cinteropTask.flatMap { it.konanHome })
+        // run_konan only exists once KGP has provisioned the distribution (and its llvm/sysroot dependencies), which KGP does in
+        // downloadKotlinNativeDistribution; cinterop/compile tasks get that dependency from KGP, these custom exec tasks do not.
+        dependsOn("downloadKotlinNativeDistribution")
+    }
     cinteropTask.configure { dependsOn(build) }
 
     if (hiddenVisibility) {
@@ -194,6 +199,7 @@ fun org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget.bundleSqlite(konan
             konanTarget.set(konanName)
             toolchainVersion.set(libs.versions.kotlin)
             konanHome.set(cinteropTask.flatMap { it.konanHome })
+            dependsOn("downloadKotlinNativeDistribution")
             report.set(libDir.map { it.file("symbol-check.txt") })
         }
         tasks.named("check") { dependsOn(verify) }

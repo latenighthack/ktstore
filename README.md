@@ -155,15 +155,16 @@ Use the repository wrapper:
 ./gradlew :library:jvmTest :library:jsBrowserTest
 ./gradlew :library:connectedDebugAndroidTest
 ./gradlew :library:macosArm64Test :library:iosSimulatorArm64Test
-./gradlew :library:linuxX64Test :library:verifyBundledSqliteSymbolsHiddenLinuxX64   # Linux host (linuxArm64Test on arm64)
+./gradlew :library:linuxX64Test :library:verifyBundledSqliteSymbolsHiddenLinuxX64   # Linux host
 ./gradlew :library:mingwX64Test   # Windows host
+./gradlew :library:linkDebugTestLinuxArm64 :library:verifyBundledSqliteSymbolsHiddenLinuxArm64   # Linux x64 or macOS host
 ./gradlew :browser-tests:jsBrowserDevelopmentWebpack
 npm ci --prefix browser-tests
 browser-tests/node_modules/.bin/playwright install chromium firefox webkit
 npm test --prefix browser-tests
 ```
 
-The common conformance suite runs against memory, JDBC SQLite, Android SQLite, Apple SQLite, and real IndexedDB. The browser harness runs common conformance and page/worker persistence in Chromium, Firefox, and WebKit. Chromium additionally closes all application pages, delivers a worker event, stops the worker, restarts it, verifies the persisted operation, writes a receipt transactionally, and explicitly reconciles from a reopened page. Native tests run on an Android emulator and iOS simulator; compilation alone is not a runtime gate.
+The common conformance suite runs against memory, JDBC SQLite, Android SQLite, Apple SQLite, and real IndexedDB. The browser harness runs common conformance and page/worker persistence in Chromium, Firefox, and WebKit. Chromium additionally closes all application pages, delivers a worker event, stops the worker, restarts it, verifies the persisted operation, writes a receipt transactionally, and explicitly reconciles from a reopened page. Native tests run on an Android emulator and iOS simulator; compilation alone is not a runtime gate. Kotlin/Native has no Linux arm64 host, so there is no `linuxArm64Test` task: the linuxArm64 tests are linked on an x64 or macOS host (`linkDebugTestLinuxArm64`, producing `library/build/bin/linuxArm64/debugTest/test.kexe`) and that executable is run on an arm64 machine (CI uploads it from an x64 job to an `ubuntu-24.04-arm` job); it exits non-zero on failure.
 
 The release workflow depends on conformance. Publication remains separate from local validation; never replace an already published version with different bytes. Configured PostgreSQL persistence is covered by the JVM conformance gate. Set `KTSTORE_TEST_PG_URL` to an isolated test database; `KTSTORE_TEST_PG_REQUIRED=true` makes a missing URL fail instead of skipping PostgreSQL tests.
 

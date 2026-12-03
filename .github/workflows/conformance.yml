@@ -76,8 +76,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :library:linuxX64Test :library:verifyBundledSqliteSymbolsHiddenLinuxX64 --console=plain
-  linux-arm64:
-    runs-on: ubuntu-24.04-arm
+  # Kotlin/Native has no Linux arm64 host: the arm64 test binary is linked on x64 and executed on a native arm64 runner.
+  linux-arm64-build:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -85,7 +86,26 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :library:linuxArm64Test :library:verifyBundledSqliteSymbolsHiddenLinuxArm64 --console=plain
+      - run: ./gradlew :library:linkDebugTestLinuxArm64 :library:verifyBundledSqliteSymbolsHiddenLinuxArm64 --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ktstore-linux-arm64-tests
+          path: library/build/bin/linuxArm64/debugTest/test.kexe
+          retention-days: 1
+          if-no-files-found: error
+  linux-arm64:
+    needs: linux-arm64-build
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ktstore-linux-arm64-tests
+          path: arm64-tests
+      - name: Run Kotlin/Native tests on arm64
+        run: |
+          chmod +x arm64-tests/test.kexe
+          export TMPDIR="${RUNNER_TEMP:-/tmp}"
+          arm64-tests/test.kexe
   windows:
     runs-on: windows-latest
     defaults:
