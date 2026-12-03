@@ -42,6 +42,23 @@ kotlin {
         compilations["main"].cinterops.create("sqlite3")
     }
 
+    linuxX64()
+    linuxArm64()
+    mingwX64()
+
+    // Extends the default hierarchy template: native { apple, desktop { linux, mingw } }.
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("native") {
+                group("desktop") {
+                    group("linux") { withLinux() }
+                    group("mingw") { withMingw() }
+                }
+            }
+        }
+    }
+
     sourceSets {
         val commonMain by getting {
             dependencies {
