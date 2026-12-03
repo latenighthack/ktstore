@@ -1,3 +1,5 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.CInteropProcess
@@ -72,6 +74,67 @@ abstract class BuildBundledSqlite @Inject constructor(private val exec: ExecOper
     }
 }
 
+/** Minimal ELF64 little-endian reader: names of the symbols in the first section of the given type (SHT_DYNSYM=11, SHT_SYMTAB=2). */
+object Elf {
+    fun symbols(file: File, sectionType: Int): List<Triple<String, Boolean, Int>> {
+        val buffer = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        require(buffer.getInt(0) == 0x464c457f && buffer.get(4).toInt() == 2 && buffer.get(5).toInt() == 1) { "$file is not a little-endian ELF64 file" }
+        val sectionTable = buffer.getLong(0x28).toInt()
+        val entrySize = buffer.getShort(0x3A).toInt()
+        val count = buffer.getShort(0x3C).toInt()
+        fun header(index: Int) = sectionTable + index * entrySize
+        val symbolSection = (0 until count).firstOrNull { buffer.getInt(header(it) + 4) == sectionType } ?: return emptyList()
+        val h = header(symbolSection)
+        val offset = buffer.getLong(h + 0x18).toInt()
+        val size = buffer.getLong(h + 0x20).toInt()
+        val strings = buffer.getLong(header(buffer.getInt(h + 0x28)) + 0x18).toInt()
+        return (0 until size / 24).map { i ->
+            val entry = offset + i * 24
+            var end = strings + buffer.getInt(entry)
+            val start = end
+            while (buffer.get(end).toInt() != 0) end++
+            val info = buffer.get(entry + 4).toInt() and 0xff
+            Triple(String(buffer.array(), start, end - start, Charsets.UTF_8), buffer.getShort(entry + 6).toInt() != 0, info shr 4)
+        }
+    }
+}
+
+/**
+ * Links the bundled static SQLite into a shared library with the Kotlin/Native toolchain (the same clang/lld the real Linux
+ * binaries use) and asserts that none of its sqlite3_* symbols end up in the dynamic symbol table, so a ktstore shared
+ * library cannot clash with the host process's own SQLite. A control symbol with default visibility must be exported,
+ * and the sqlite3 symbols must be present in the static symbol table, so the check cannot pass vacuously.
+ * (The toolchain ships no llvm-nm, hence the ELF reader above.)
+ */
+@CacheableTask
+abstract class VerifyBundledSqliteSymbolsHidden @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val archive: RegularFileProperty
+    @get:Input abstract val konanTarget: Property<String>
+    @get:Input abstract val toolchainVersion: Property<String>
+    @get:Internal abstract val konanHome: Property<String>
+    @get:OutputFile abstract val report: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val windowsHost = System.getProperty("os.name").lowercase().contains("windows")
+        val runKonan = File(konanHome.get(), if (windowsHost) "bin/run_konan.bat" else "bin/run_konan").absolutePath
+        val work = temporaryDir.also { it.deleteRecursively(); it.mkdirs() }
+        val control = File(work, "control.c").apply { writeText("__attribute__((visibility(\"default\"))) int ktstore_control_symbol(void) { return 0; }\n") }
+        val library = File(work, "libverify.so")
+        exec.exec {
+            commandLine(runKonan, "clang", "clang", konanTarget.get(), "-shared", "-fPIC", "-fuse-ld=lld",
+                control.absolutePath, "-Wl,--whole-archive", archive.get().asFile.absolutePath, "-Wl,--no-whole-archive", "-o", library.absolutePath)
+        }
+        val exported = Elf.symbols(library, 11).filter { it.second && it.third != 0 }.map { it.first }
+        val linked = Elf.symbols(library, 2).filter { it.second }.map { it.first }
+        check("ktstore_control_symbol" in exported) { "control symbol is not exported; the check would be vacuous. Exported: $exported" }
+        check("sqlite3_libversion" in linked && "sqlite3_open_v2" in linked) { "bundled SQLite was not linked into the verification library" }
+        val leaked = exported.filter { it.startsWith("sqlite3") }
+        check(leaked.isEmpty()) { "bundled SQLite symbols are exported from a shared library: ${leaked.take(10)} (${leaked.size} total)" }
+        report.get().asFile.writeText("exported dynamic symbols: $exported\nsqlite3 symbols linked (static symtab): ${linked.count { it.startsWith("sqlite3") }}\nsqlite3 symbols exported: 0\n")
+    }
+}
+
 fun org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget.bundleSqlite(konanName: String, hiddenVisibility: Boolean) {
     val capitalized = targetName.replaceFirstChar { it.uppercase() }
     val libDir = layout.buildDirectory.dir("bundled-sqlite/$targetName")
@@ -96,6 +159,19 @@ fun org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget.bundleSqlite(konan
     @Suppress("DEPRECATION")
     build.configure { konanHome.set(cinteropTask.flatMap { it.konanHome }) }
     cinteropTask.configure { dependsOn(build) }
+
+    if (hiddenVisibility) {
+        val verify = tasks.register<VerifyBundledSqliteSymbolsHidden>("verifyBundledSqliteSymbolsHidden$capitalized") {
+            group = "verification"
+            description = "Checks that the bundled SQLite's symbols are not exported from a $targetName shared library."
+            archive.set(build.flatMap { it.archive })
+            konanTarget.set(konanName)
+            toolchainVersion.set(libs.versions.kotlin)
+            konanHome.set(cinteropTask.flatMap { it.konanHome })
+            report.set(libDir.map { it.file("symbol-check.txt") })
+        }
+        tasks.named("check") { dependsOn(verify) }
+    }
 }
 
 kotlin {
