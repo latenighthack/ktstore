@@ -6,7 +6,7 @@ package com.latenighthack.ktstore
  * Legacy encoding (what 0.2.8 wrote): one `key: value` line per entry; keys containing ':', ' ' or '"' are written
  * as `"key"` with `"` escaped as `\"`; values are raw. It cannot represent line breaks or edge whitespace.
  *
- * Version 2 encoding: if any entry has a line break or backslash in its key or value, a key starting with `#` or with edge whitespace, or edge whitespace in its
+ * Version 2 encoding: if any entry has a line break or backslash in its key or value, an unquoted-in-legacy key starting with `#` or with edge whitespace, or edge whitespace in its
  * value, the file starts with [MARKER] and uses backslash escapes (`\\`, `\"`, `\n`, `\r`) in quoted keys and
  * quoted values. Maps without such entries are written in the legacy encoding, byte for byte.
  */
@@ -14,9 +14,13 @@ internal object KeyValueFileFormat {
     const val MARKER = "# ktstore-kv 2"
 
     private fun needsEscapes(key: String, value: String): Boolean =
-        key.any { it == '\n' || it == '\r' || it == '\\' } || key.startsWith("#") || key != key.trim() ||
+        key.any { it == '\n' || it == '\r' || it == '\\' } || isUnquotedLegacyKeyLost(key) ||
             value.any { it == '\n' || it == '\r' || it == '\\' } ||
             value != value.trim()
+
+    /** Keys the legacy encoder writes raw but its reader drops (comment) or trims; quoted legacy keys survive. */
+    private fun isUnquotedLegacyKeyLost(key: String): Boolean =
+        key.none { it == ':' || it == ' ' || it == '"' } && (key.startsWith("#") || key != key.trim())
 
     fun encode(entries: Map<String, String>): String = buildString {
         val v2 = entries.any { (key, value) -> needsEscapes(key, value) }

@@ -92,7 +92,7 @@ class KeyValueFormatCompatibilityTest {
 
     @Test fun oldCodeBytesMatchForEdgeSpaceFreeKeys() {
         val sample = linkedMapOf(
-            "k:" to "v", ":k" to "v", "a#b" to "v", "\"k" to "v", "k\"" to "v", "a b:c\"d" to "x y",
+            "k:" to "v", ":k" to "v", " k" to "v", "k " to "v", "# a" to "v", " #a" to "v", "a#b" to "v", "\"k" to "v", "k\"" to "v", "a b:c\"d" to "x y",
             "plain" to "inner  spaces ok", "u" to "value: with \"quotes\" and # hash",
         )
 
@@ -106,7 +106,7 @@ class KeyValueFormatCompatibilityTest {
             linkedMapOf("path" to "C:\\new\\table", "a\\b" to "x", "tab\\t" to "y"),
             linkedMapOf("a\\b" to "back\\\\slash", "\\" to "\\", "\"a\\\\ b\"" to "v"),
             linkedMapOf("a b\\c" to "v", "say \"hi\\\"" to "w", "k" to "\\n \\r \\\\"),
-            linkedMapOf("# not comment" to "v", "p" to "\"quoted\""),
+            linkedMapOf("# not comment" to "v", "# a" to "v", " k" to "v", "k " to "v", " #a" to "v", "p" to "\"quoted\""),
         )
 
         for (map in maps) {
